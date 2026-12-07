@@ -1,0 +1,537 @@
+Authoring Standards & Governance
+How the BRD and FRD tabs are written, reviewed, approved, and changed.
+
+
+1. Read this first
+
+What these two tabs are
+Authored BRD and FRD structures with the requirement content written out for loan
+origination. They are complete as documents and incomplete as your documents, because
+three upstream deliverables do not exist yet:
+
+
+ Input                               Status         What is missing without it
+
+ Validated as-is and business        Not            The requirements have no evidential
+ rules catalog                       executed       source
+
+ Gap register with dispositions      Not            No way to say which requirement closes
+                                     executed       which problem
+
+ Approved future-state design        Not            FRs specify behaviour against an
+                                     executed       unapproved process
+
+
+This is the third task in sequence where the inputs are behind. It is worth saying plainly:
+four tasks have now been assigned that form a dependency chain, and the first one has
+not been run. Either the plan assumes parallel execution that will not work, or you are
+working ahead of the schedule. Both are survivable. What is not survivable is presenting
+these as findings.
+
+
+How to use them honestly
+Every requirement is a candidate, drafted from how loan origination generally works. For
+each one: keep it and attach your evidence, amend it to match what you found, or delete it.
+A requirement surviving to approval still marked [source: TBC] is one nobody can
+defend when it is challenged during build — and expensive requirements always get
+challenged.
+
+The value here is the structure, the level of detail, the acceptance criteria pattern, and the
+specific traps called out in the notes. Those transfer. The content is a starting position.
+
+
+
+
+                                                                                              1 / 12
+The honest sequencing
+ 1. Execute discovery. Produce the validated as-is, rules catalog, obligations register,
+    volumetrics.
+ 2. Run gap analysis and get dispositions from a named design authority.
+ 3. Design and approve the future state.
+ 4. Fill in these two tabs from those outputs, deleting what your evidence does not
+    support.
+ 5. Approve the BRD before finalising the FRD.
+
+If the programme compresses this, the compression is a decision somebody should own
+in writing. Steps 1 and 2 can overlap; steps 3 and 4 can overlap. Step 4 before step 1 is not
+overlap, it is guessing — the output looks identical either way, which is precisely the
+danger.
+
+
+What to do with these tabs today
+Three things are worth doing right now, before any discovery output exists:
+
+    Chase the open decisions. Jurisdiction, STP target, platform position, phase 1 scope.
+    All four are listed in BRD section 2 and all four gate real work. None requires discovery
+    to answer.
+    Use the structure to scope the effort. The requirement count here gives a defensible
+    estimate of BRD and FRD effort, which is better than a guess when someone asks for
+    a date.
+    Walk the notes sections with Credit and Compliance. The traps flagged in BRD
+    sections 9, 10 and 12 are good discovery questions in their own right. Several of them
+    will surface findings before a workshop runs.
+
+
+2. The BRD / FRD boundary
+The most common BA failure on documents like these is writing one document twice. The
+boundary is about who the reader is and what they are being asked to agree to.
+
+
+                     BRD                                    FRD
+
+ Reader              Business sponsor, credit, ops,         Architects, developers, vendor,
+                     compliance                             testers
+
+
+
+
+                                                                                                2 / 12
+                     BRD                                  FRD
+
+ Question            What does the business need, and     How does the system behave
+ answered            why
+
+ Approved by         Business function heads              Technical and test leads
+
+ Changes when        Business need changes                Design or platform changes
+
+ Lifespan            The programme and beyond             Until the system is built
+
+ Written in          Business language                    Precise, deterministic language
+
+
+
+The same need at both levels
+
+ BRD                                           FRD
+
+ The business must be able to detect an        On creation and submission, the system
+ applicant with another application in         queries non-terminal applications by party
+ progress, so that duplicate exposure is not   identifier, returns matches with identifier,
+ inadvertently extended                        state and product, and applies the
+                                               configured handling rule
+
+ Credit policy must be changeable without a    Authorised users author rule versions
+ software release                              through the configuration interface;
+                                               activation requires approval by a different
+                                               user; overlapping effective dates are
+                                               rejected at authoring
+
+ Every automated decision must be              The decision record retains outcome, all
+ explainable                                   reason codes, rule set version, model version
+                                               and an input snapshot reference, retrievable
+                                               from the case without specialist tooling
+
+
+Notice what happens: the BRD statement survives a platform change, the FRD statement
+does not. That is the test. If a sentence would need rewriting because you picked a
+different vendor, it belongs in the FRD.
+
+
+
+
+                                                                                              3 / 12
+Three boundary mistakes
+Solutions in the BRD. "The system shall provide a dashboard showing pipeline by stage" is
+a design decision. The requirement is that operational management can see pipeline and
+SLA performance without an extract. Whether that is a dashboard, a report or a feed is
+the FRD's problem — and specifying the dashboard in the BRD means the business has
+approved a solution they were not asked to evaluate.
+
+Business rules in either document. "Applicants under 18 are ineligible" is neither a
+business requirement nor a functional requirement. It is a rule, living in the rules catalog
+with its own ID, owner, version and governance, referenced from both documents. Rules
+change monthly; requirements change rarely. Putting a rule in a requirement document
+means a policy change triggers a document revision and re-approval, which is exactly the
+problem BR-ASM-001 exists to fix.
+
+Process in either document. The sequence of steps lives in the future-state process
+model. Requirements reference it. A BRD that narrates the process is duplicating a model
+that will be changed independently, and the two will diverge within weeks.
+
+
+Where it is genuinely ambiguous
+NFRs. A retention period is a regulatory obligation (BRD) and a system configuration
+(FRD). Put it in both, with the BRD stating the obligation and the FRD stating the
+implementation, and cross-reference them. Duplication is acceptable where the duplicate
+serves a different reader — what is not acceptable is two statements that can drift apart
+without anyone noticing. Cross-reference by ID so a change to one surfaces the other.
+
+
+3. Writing a requirement that survives
+A requirement has to survive two things: a reviewer trying to agree to it, and a tester
+trying to prove it. Most fail the second.
+
+
+The test-first discipline
+Before writing a requirement, write the test. If you cannot describe how someone would
+prove the requirement is met, the requirement is not written yet. This single habit
+eliminates most of what goes wrong.
+
+
+
+
+                                                                                               4 / 12
+ Fails                                       Survives
+
+ The system should be user-friendly          An underwriter can decide each of the twelve
+                                             walkthrough scenarios without navigating
+                                             outside the case
+
+ Documents should be processed               Document validation returns a result within [X]
+ efficiently                                 seconds and states the specific failure reason
+
+ The system must be secure                   A user may not hold both credit approval and
+                                             disbursement authorisation roles; assignment is
+                                             prevented, not reported
+
+ Appropriate audit trails must be            Any booked application's decision is
+ maintained                                  reproducible with the exact rule version, model
+                                             version and inputs that produced it
+
+ The system should handle errors             On provider timeout the item is marked
+ gracefully                                  Unavailable, the sufficiency rule evaluates, and
+                                             the application proceeds or refers with the
+                                             missing data named
+
+
+The pattern in the left column is the same every time: an adjective doing the work a
+specification should do. Efficient, appropriate, robust, seamless, intuitive, graceful. Each
+one is a decision deferred to whoever builds it.
+
+
+Atomic
+One requirement, one capability. "The system must capture applications from all channels
+and validate them consistently and route them appropriately" is three requirements
+wearing one ID. They will be built separately, tested separately, and may be prioritised
+differently — so they need separate IDs. The word "and" in a requirement statement is
+usually a split point.
+
+
+Necessary
+For every requirement ask what happens on day one without it. If the answer is "nothing
+much," it is not Must. If nobody can answer at all, it is not a requirement — somebody
+wanted it.
+
+
+
+
+                                                                                                5 / 12
+Traceable
+Every requirement names its source: a gap ID, a finding ID, a regulatory obligation, or a
+named stakeholder decision. Requirements with no source are where scope expands
+invisibly, and they are the ones that cannot be defended when a cost estimate comes
+back high.
+
+
+Implementation-free, in the BRD
+If the requirement names a screen, a field, a system, a technology or a mechanism, it has
+crossed into the FRD. The test: would this still be true if you implemented it a completely
+different way? If no, rewrite it as the need rather than the solution.
+
+
+Consistent
+One term, one meaning, document-wide. "Referral" and "exception" are routinely used
+interchangeably by Credit and Operations, and they mean different things. Decide,
+record it in the glossary, and enforce it — because the ambiguity propagates into test
+cases and then into build, where it becomes two different features.
+
+
+Negative requirements matter
+What the system must not permit is as important as what it must do, and it is
+systematically under-written. "A user may not approve an application in which they have a
+personal interest." "An action must not complete without its audit record." "The
+disbursement gate must not be overridable." These generate the negative test cases that
+catch the defects that matter.
+
+
+The review question that finds the most problems
+Read each requirement and ask: could a competent team build two different things from
+this and both be compliant? If yes, it is underspecified. This is more productive than
+reading for completeness, because incompleteness is visible and ambiguity is not.
+
+
+4. Quality checklist and prioritisation
+
+Per-requirement checklist
+Run before any requirement goes to review. Ten minutes per section, and it prevents
+review time being spent on things you could have caught.
+
+
+
+                                                                                              6 / 12
+    Atomic — one capability, no hidden "and"
+    Testable — the acceptance criteria are executable by someone who did not write
+    them
+    Unambiguous — two teams would build the same thing
+    Necessary — you can state what breaks without it
+    Sourced — gap ID, obligation, or named decision
+    Implementation-free (BRD only)
+    Consistent terminology with the glossary
+    Prioritised, with the priority justified
+    Owned by a named person who can approve it
+    Exceptions specified (FRD only) — every failure mode has a stated behaviour
+    No [TBC] remaining if the document is going for approval
+
+
+Per-document checklist
+    Every BR traces to a gap, obligation, or recorded decision
+    Every FR traces to at least one BR
+    No orphans in either direction
+    Every must-survive control maps to a requirement
+    Glossary covers every term used with a specific meaning
+    Assumptions have owners and confirmation dates
+    Dependencies outside the programme have named external owners
+    Priority distribution is defensible — not 85% Must
+    Section ownership assigned for review
+
+
+Prioritisation
+MoSCoW, applied honestly. The honesty is the hard part: everyone's requirement is a
+Must, and a BRD where most things are Must has not been prioritised, it has avoided
+prioritisation.
+
+Three questions that force a real answer:
+
+ 1. What actually happens on day one without this? If the answer is a workaround, it is a
+    Should and the workaround needs documenting.
+ 2. Would you delay go-live for this? If no, it is not a Must.
+
+
+
+
+                                                                                            7 / 12
+  3. Is this a regulatory or control requirement? If yes, it is a Must and the first two
+     questions do not apply.
+
+
+The conversation to have early
+Run prioritisation before the cost estimate arrives, not after. Once a number lands,
+prioritisation becomes a negotiation about budget rather than an assessment of
+necessity, and the requirements that get cut are the ones with the weakest advocates
+rather than the lowest value.
+
+Get the design authority to sign the priority distribution as its own decision, separate
+from approving the requirements themselves. It will be referenced constantly during
+build, and a priority nobody formally agreed to will be re-litigated every time something
+slips.
+
+
+A note on Won't
+Record what was explicitly excluded and why. A "Won't this phase" list is the cheapest
+defence against the same request arriving three times from three stakeholders, and it is
+also what stops a deferred item quietly becoming a surprise at go-live. An empty Won't
+list almost always means the exclusions exist only in people's heads.
+
+
+5. Review, approval, and change control
+
+Review sequence
+Order matters. Reviewing with the business before checking feasibility means socialising
+requirements you may have to withdraw, which costs credibility you need later.
+
+
+ Stage            Reviewer                 Question                     Output
+
+ Self-review      You                      Does it pass the checklist   Clean draft
+
+ Peer review      Another BA               Would two teams build        Ambiguity removed
+                                           the same thing
+
+ Technical        Architecture,            Can this be built or         Feasibility position
+ feasibility      platform lead            configured                   per requirement
+
+ Function         Section owners           Is this what we need, and    Amendments
+ review                                    have we missed anything
+
+
+
+
+                                                                                               8 / 12
+ Stage           Reviewer                Question                      Output
+
+ Control         Compliance, Risk        Is every obligation carried   Veto or sign-off on
+ review                                                                section 13
+
+ Approval        Design authority,       Approved                      Baselined document
+                 then signatories
+
+
+
+Making review actually happen
+   Assign sections to named people. Nobody reviews a whole BRD; everybody reviews
+   three sections they own.
+   Ask specific questions. "Please review" produces approval without reading. "Sections
+   9 and 10 — is the authority matrix right, and have we missed any exception type?"
+   produces a response.
+   Give a deadline and chase it. Silence is not agreement, and it will be presented as
+   agreement later unless you prevent that.
+   Record dissent rather than resolving it away. Two senior people disagreeing about
+   what the business needs is a finding, and consensus-forcing destroys the information.
+   Run working sessions for contested sections rather than collecting written
+   comments. Comments on conflicting requirements go in circles.
+
+
+Baselining
+On approval the document is baselined with a version number and date. From that point
+every change goes through change control. Before baselining, changes are edits. The
+distinction must be explicit, because the ambiguous period between "nearly approved"
+and "approved" is where uncontrolled change happens.
+
+
+Change control after baseline
+
+ Change type                          Route                            Approval
+
+ Clarification, no behaviour change   Direct edit, logged              BA lead
+
+ New or amended requirement, no       Change request                   Design authority
+ cost or schedule impact
+
+ Change with cost or schedule         Change request with impact       Steering committee
+ impact                               assessment
+
+
+
+                                                                                             9 / 12
+ Change type                          Route                         Approval
+
+ Change to a regulatory or control    Change request                Compliance and Risk,
+ requirement                                                        with veto
+
+ Change descoping a Must              Change request with risk      Sponsor
+                                      assessment
+
+
+Every change assesses impact on: downstream FRs, the future-state model, test cases
+already written, build in progress, and the traceability matrix. A change that updates the
+BRD and nothing else leaves four artifacts quietly wrong.
+
+
+The change nobody logs
+The most common uncontrolled change is a developer or vendor making a reasonable
+decision about something the FRD left ambiguous. That is a requirement change, made by
+whoever happened to notice the gap. The defence is the ambiguity check in section 3 and
+a standing instruction that clarification requests are logged as change candidates rather
+than answered informally in a chat thread.
+
+Track the clarification request rate per section. A section generating many is
+underspecified, and the pattern tells you where to improve before the next release.
+
+
+
+6. Failure modes, timeline, and effort
+
+How this phase fails
+
+ Failure mode                    Why it happens             Countermeasure
+
+ Requirements written from       Upstream deliverables      Source on every requirement;
+ assumption, not evidence        late, deadline fixed       report the unsourced count
+
+ BRD and FRD say the same        Boundary never agreed      Section 2; the platform-change
+ thing twice                                                test
+
+ Business rules embedded in      Convenient at the time     Rules catalog with its own IDs
+ requirements                                               and governance
+
+ 85% of requirements are         Prioritisation avoided     The three questions in section
+ Must                                                       4, before costing
+
+
+
+
+                                                                                             10 / 12
+ Failure mode                     Why it happens                 Countermeasure
+
+ Approved without being read      Whole document sent to         Named section ownership,
+                                  everyone                       specific questions
+
+ Ambiguity found during build     No ambiguity check             The two-teams test; log
+                                                                 clarification requests as
+                                                                 change candidates
+
+ Controls missing from            No one mapped the              BRD section 13 mapping as a
+ requirements                     register                       mandatory deliverable
+
+ FRD specified against an         Parallel working under         Draft platform-independent
+ unapproved BRD                   schedule pressure              FRD sections only until the
+                                                                 BRD is stable
+
+ Traceability built at the end    Felt like admin during         IDs from the first requirement;
+                                  authoring                      generate, never maintain
+
+ Requirements encode              Legacy artefacts never         Every requirement traces to a
+ current workarounds              identified                     gap; challenge those that do
+                                                                 not
+
+
+
+Timeline
+Six to eight weeks for both documents, after the future-state design is approved. The
+BRD leads; the FRD follows by roughly two weeks and finishes later.
+
+
+ Week     BRD                                              FRD
+
+ 1        Context, scope, objectives, stakeholders         —
+
+ 2        Requirements: intake, verification               System context, conventions
+
+ 3        Requirements: assessment, authority              Capture, verification modules
+
+ 4        Requirements: fulfilment, controls               Data acquisition, decision service
+
+ 5        Regulatory, assumptions, benefits; peer          Case management, exceptions
+          review
+
+ 6        Technical feasibility and function review        Offer, disbursement; data and
+                                                           interfaces
+
+ 7        Control review, amendments                       Security, failure behaviour, NFRs
+
+
+
+                                                                                                   11 / 12
+ Week     BRD                                         FRD
+
+ 8        Approval and baseline                       Review, traceability check, approval
+
+
+
+Effort
+50 to 70 BA days across two people. Roughly 30% authoring, 40% elicitation and
+resolving disagreement, 30% review cycles and amendment. If your plan treats
+requirements as a writing exercise, it is wrong by about a factor of three — the writing is
+the fast part.
+
+Stakeholder time is 60 to 80 person-hours, heaviest in weeks 5 to 7. Credit and
+Compliance are the binding constraints. Compliance in particular is usually a shared
+resource across several programmes, and their availability for the control review in week 7
+is the single most likely cause of a slipped approval date. Book it now.
+
+
+If the schedule compresses
+ 1. Reduce product coverage: full requirements for phase 1 products, delta for the rest
+ 2. Specify the FRD to module level for low-complexity areas, full detail for decisioning,
+     authority and integration
+ 3. Merge the peer review into the function review
+ 4. Approve the BRD by section as each completes rather than as one document
+
+— below this line, quality is materially affected —
+
+ 5. Drop the ambiguity peer review (clarification requests during build will cost more
+    than it saved)
+ 6. Drop technical feasibility before function review (you will withdraw requirements
+    publicly)
+
+Never cut: the control mapping in BRD section 13, the exceptions field in every FR, or the
+orphan check. The first fails a regulatory review, the second produces production defects,
+and the third means UAT discovers what nobody specified — each at a point where fixing
+it costs ten times what it costs now.
+
+
+
+
+                                                                                             12 / 12
+
