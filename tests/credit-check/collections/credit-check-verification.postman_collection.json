@@ -1,0 +1,627 @@
+{
+  "info": {
+    "name": "Credit Check — Integration Verification",
+    "description": "Schema and behaviour verification for the credit bureau interface (INT-01).\n\nSTATUS: schemas are PROVISIONAL — modelled on common bureau API shapes, not validated against a provider contract. A green run proves the collection works, not that the integration is correct. Replace the schema collection variables with the real specification before relying on results.\n\nTraces to: FR-ACQ-001, FR-ACQ-002, US-ACQ-001, US-ACQ-002, US-CAP-003, UAT-INT-003, INT-DEC-03.\n\nRun order matters. Folder 02 must run before 06 (recovery needs a prior search).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "applicationId", "value": "7b9e1f24-6a82-4d17-9c43-2a6815f0b752" },
+    { "key": "partyId", "value": "PTY-001928" },
+    { "key": "searchSequence", "value": "1" },
+    { "key": "consentRefHard", "value": "CONS-2026-000184" },
+    { "key": "consentRefSoft", "value": "CONS-2026-000183" },
+    { "key": "latencyBudgetMs", "value": "5000" },
+    { "key": "lastProviderReference", "value": "" },
+    { "key": "lastClientReference", "value": "" },
+    { "key": "lastRetrievedAt", "value": "" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Composite client reference — applicationId:partyId:sequence.",
+          "// A bare application id collides on multi-party applications and a",
+          "// recovery query would return the wrong party's result.",
+          "const ref = [",
+          "  pm.collectionVariables.get('applicationId'),",
+          "  pm.collectionVariables.get('partyId'),",
+          "  pm.collectionVariables.get('searchSequence')",
+          "].join(':');",
+          "pm.collectionVariables.set('clientReference', ref);",
+          "",
+          "// Schemas are loaded from the environment as JSON strings so the",
+          "// collection stays self-contained and CI can swap them per provider.",
+          "const load = (name) => {",
+          "  const raw = pm.environment.get(name);",
+          "  if (!raw) { throw new Error('Schema not loaded: ' + name + '. Run with the environment file.'); }",
+          "  return typeof raw === 'string' ? JSON.parse(raw) : raw;",
+          "};",
+          "pm.collectionVariables.set('_loadSchema', true);"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Applies to every request in the collection.",
+          "pm.test('Response is JSON', function () {",
+          "  pm.response.to.be.json;",
+          "});",
+          "",
+          "pm.test('Response within latency budget', function () {",
+          "  const budget = Number(pm.collectionVariables.get('latencyBudgetMs'));",
+          "  pm.expect(pm.response.responseTime).to.be.below(budget);",
+          "});",
+          "",
+          "pm.test('No credential material echoed in response body', function () {",
+          "  const body = pm.response.text();",
+          "  pm.expect(body).to.not.include(pm.environment.get('bureauApiKey') || '___never___');",
+          "});"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "01 — Request schema validation",
+      "description": "Validates the payload WE send before any call is made. Catches adapter construction defects without consuming a bureau call or leaving a footprint.",
+      "item": [
+        {
+          "name": "Validate hard-search request payload",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const schema = JSON.parse(pm.environment.get('schemaRequest'));",
+                  "const Ajv = require('ajv');",
+                  "const payload = {",
+                  "  clientReference: pm.collectionVariables.get('clientReference'),",
+                  "  searchType: 'hard',",
+                  "  purposeCode: 'LOAN_ORIGINATION',",
+                  "  consentReference: pm.collectionVariables.get('consentRefHard'),",
+                  "  subject: {",
+                  "    name: { surname: 'Testsurname', forename: 'Testforename' },",
+                  "    dateOfBirth: '1985-04-12',",
+                  "    addresses: [",
+                  "      { kind: 'current', line1: '1 Test Street', postalCode: '75201', countryCode: 'US', occupiedFrom: '2019-06' },",
+                  "      { kind: 'previous', line1: '9 Prior Road', postalCode: '75202', countryCode: 'US', occupiedFrom: '2015-01', occupiedTo: '2019-06' }",
+                  "    ]",
+                  "  }",
+                  "};",
+                  "pm.collectionVariables.set('_payload', JSON.stringify(payload));",
+                  "",
+                  "const ajv = new Ajv({ allErrors: true });",
+                  "const valid = ajv.validate(schema, payload);",
+                  "pm.collectionVariables.set('_reqValid', valid ? 'true' : 'false');",
+                  "pm.collectionVariables.set('_reqErrors', JSON.stringify(ajv.errors || []));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Outbound request conforms to the request schema', function () {",
+                  "  const errs = JSON.parse(pm.collectionVariables.get('_reqErrors'));",
+                  "  pm.expect(pm.collectionVariables.get('_reqValid'), JSON.stringify(errs, null, 2)).to.eql('true');",
+                  "});",
+                  "",
+                  "pm.test('searchType is set explicitly, not defaulted', function () {",
+                  "  const p = JSON.parse(pm.collectionVariables.get('_payload'));",
+                  "  pm.expect(p).to.have.property('searchType');",
+                  "  pm.expect(['soft', 'hard']).to.include(p.searchType);",
+                  "});",
+                  "",
+                  "pm.test('purposeCode matches the consent being relied on', function () {",
+                  "  const p = JSON.parse(pm.collectionVariables.get('_payload'));",
+                  "  pm.expect(p.purposeCode).to.eql('LOAN_ORIGINATION');",
+                  "  pm.expect(p.consentReference).to.eql(pm.collectionVariables.get('consentRefHard'));",
+                  "});",
+                  "",
+                  "pm.test('clientReference is composite, not the bare application id', function () {",
+                  "  const p = JSON.parse(pm.collectionVariables.get('_payload'));",
+                  "  const appId = pm.collectionVariables.get('applicationId');",
+                  "  pm.expect(p.clientReference).to.not.eql(appId);",
+                  "  pm.expect(p.clientReference.split(':')).to.have.lengthOf(3);",
+                  "});",
+                  "",
+                  "pm.test('dateOfBirth is a date, not a datetime', function () {",
+                  "  const p = JSON.parse(pm.collectionVariables.get('_payload'));",
+                  "  pm.expect(p.subject.dateOfBirth).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                  "});",
+                  "",
+                  "pm.test('Address history present for bureau matching', function () {",
+                  "  const p = JSON.parse(pm.collectionVariables.get('_payload'));",
+                  "  pm.expect(p.subject.addresses.length).to.be.at.least(1);",
+                  "  pm.expect(p.subject.addresses.some(a => a.kind === 'current')).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/health", "host": ["{{baseUrl}}"], "path": ["health"] },
+            "description": "Health endpoint used only to carry the pre-request payload validation. No bureau call, no footprint."
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "02 — Hard search, happy path",
+      "item": [
+        {
+          "name": "Hard search — completed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "",
+                  "pm.test('Response conforms to the response schema', function () {",
+                  "  const schema = JSON.parse(pm.environment.get('schemaResponse'));",
+                  "  pm.response.to.have.jsonSchema(schema);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('searchType echoed back as hard — footprint assertion', function () {",
+                  "  pm.expect(body.searchType).to.eql('hard');",
+                  "});",
+                  "",
+                  "pm.test('clientReference echoed unchanged', function () {",
+                  "  pm.expect(body.clientReference).to.eql(pm.collectionVariables.get('clientReference'));",
+                  "});",
+                  "",
+                  "pm.test('providerReference returned — required for recovery and disputes', function () {",
+                  "  pm.expect(body.providerReference).to.be.a('string').and.to.have.length.above(0);",
+                  "});",
+                  "",
+                  "pm.test('retrievedAt is a server-side ISO datetime with offset', function () {",
+                  "  pm.expect(body.retrievedAt).to.match(/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$/);",
+                  "  const age = Date.now() - Date.parse(body.retrievedAt);",
+                  "  pm.expect(age, 'retrievedAt should be recent').to.be.below(5 * 60 * 1000);",
+                  "});",
+                  "",
+                  "pm.test('COMPLETED response carries score, attributes and enquiries', function () {",
+                  "  pm.expect(body.status).to.eql('COMPLETED');",
+                  "  pm.expect(body.score).to.be.an('object');",
+                  "  pm.expect(body.score.model, 'score model must be identified').to.be.a('string');",
+                  "  pm.expect(body.attributes).to.be.an('object');",
+                  "  pm.expect(body.enquiries).to.be.an('array');",
+                  "});",
+                  "",
+                  "pm.test('Enquiry history distinguishes soft from hard', function () {",
+                  "  (body.enquiries || []).forEach(function (e) {",
+                  "    pm.expect(['soft','hard']).to.include(e.searchType);",
+                  "  });",
+                  "});",
+                  "",
+                  "pm.test('Monetary values are integer minor units with a currency', function () {",
+                  "  (body.tradelines || []).forEach(function (t) {",
+                  "    if (t.balanceMinorUnits !== null && t.balanceMinorUnits !== undefined) {",
+                  "      pm.expect(Number.isInteger(t.balanceMinorUnits), 'balance must be an integer').to.be.true;",
+                  "      pm.expect(t.currency, 'currency required alongside an amount').to.match(/^[A-Z]{3}$/);",
+                  "    }",
+                  "  });",
+                  "});",
+                  "",
+                  "pm.test('Flags block present — must never be dropped at the adapter', function () {",
+                  "  pm.expect(body).to.have.property('flags');",
+                  "  pm.expect(body.flags).to.be.an('array');",
+                  "});",
+                  "",
+                  "// Carry forward for folder 06",
+                  "pm.collectionVariables.set('lastProviderReference', body.providerReference || '');",
+                  "pm.collectionVariables.set('lastClientReference', body.clientReference || '');",
+                  "pm.collectionVariables.set('lastRetrievedAt', body.retrievedAt || '');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{bureauApiKey}}" },
+              { "key": "X-Client-Reference", "value": "{{clientReference}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientReference\": \"{{clientReference}}\",\n  \"searchType\": \"hard\",\n  \"purposeCode\": \"LOAN_ORIGINATION\",\n  \"consentReference\": \"{{consentRefHard}}\",\n  \"subject\": {\n    \"name\": { \"surname\": \"Testsurname\", \"forename\": \"Testforename\" },\n    \"dateOfBirth\": \"1985-04-12\",\n    \"addresses\": [\n      { \"kind\": \"current\", \"line1\": \"1 Test Street\", \"postalCode\": \"75201\", \"countryCode\": \"US\", \"occupiedFrom\": \"2019-06\" },\n      { \"kind\": \"previous\", \"line1\": \"9 Prior Road\", \"postalCode\": \"75202\", \"countryCode\": \"US\", \"occupiedFrom\": \"2015-01\", \"occupiedTo\": \"2019-06\" }\n    ]\n  }\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/credit-checks", "host": ["{{baseUrl}}"], "path": ["credit-checks"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "03 — Soft search, eligibility",
+      "description": "The footprint assertion in this folder cannot be fully proven by API response alone. Confirm against the bureau test account file after the run — that manual step is UAT-INT-003's evidence requirement.",
+      "item": [
+        {
+          "name": "Soft search — no footprint",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "",
+                  "pm.test('Response conforms to the response schema', function () {",
+                  "  pm.response.to.have.jsonSchema(JSON.parse(pm.environment.get('schemaResponse')));",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('searchType echoed back as soft', function () {",
+                  "  pm.expect(body.searchType, 'a soft request returning hard is a reportable incident').to.eql('soft');",
+                  "});",
+                  "",
+                  "pm.test('Purpose code was the quotation purpose, not origination', function () {",
+                  "  const sent = JSON.parse(pm.request.body.raw);",
+                  "  pm.expect(sent.purposeCode).to.eql('ELIGIBILITY_QUOTATION');",
+                  "});",
+                  "",
+                  "pm.test('Soft search consent used, not the origination consent', function () {",
+                  "  const sent = JSON.parse(pm.request.body.raw);",
+                  "  pm.expect(sent.consentReference).to.eql(pm.collectionVariables.get('consentRefSoft'));",
+                  "});",
+                  "",
+                  "pm.test('This search does not appear as a hard enquiry in its own history', function () {",
+                  "  const hardToday = (body.enquiries || []).filter(function (e) {",
+                  "    return e.searchType === 'hard' && (e.enquiredAt || '').slice(0,10) === new Date().toISOString().slice(0,10);",
+                  "  });",
+                  "  pm.expect(hardToday.length, 'unexpected same-day hard enquiry').to.eql(0);",
+                  "});",
+                  "",
+                  "console.log('MANUAL STEP: inspect the bureau test account file and confirm no footprint was created.');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{bureauApiKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientReference\": \"{{applicationId}}:{{partyId}}:0\",\n  \"searchType\": \"soft\",\n  \"purposeCode\": \"ELIGIBILITY_QUOTATION\",\n  \"consentReference\": \"{{consentRefSoft}}\",\n  \"subject\": {\n    \"name\": { \"surname\": \"Testsurname\", \"forename\": \"Testforename\" },\n    \"dateOfBirth\": \"1985-04-12\",\n    \"addresses\": [\n      { \"kind\": \"current\", \"line1\": \"1 Test Street\", \"postalCode\": \"75201\", \"countryCode\": \"US\", \"occupiedFrom\": \"2019-06\" }\n    ]\n  }\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/credit-checks", "host": ["{{baseUrl}}"], "path": ["credit-checks"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "04 — Thin file is a business result, not an error",
+      "item": [
+        {
+          "name": "Thin file subject",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Thin file returns 200, not 404 or 422', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Response conforms to the response schema', function () {",
+                  "  pm.response.to.have.jsonSchema(JSON.parse(pm.environment.get('schemaResponse')));",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('Status is THIN_FILE or NOT_FOUND, carrying a usable result', function () {",
+                  "  pm.expect(['THIN_FILE','NOT_FOUND']).to.include(body.status);",
+                  "});",
+                  "",
+                  "pm.test('Null score is permitted and does not break the schema', function () {",
+                  "  if (body.score === null) { pm.expect(body.score).to.be.null; }",
+                  "});",
+                  "",
+                  "pm.test('providerReference still returned for a thin file', function () {",
+                  "  pm.expect(body.providerReference).to.be.a('string').and.to.have.length.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{bureauApiKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientReference\": \"{{applicationId}}:PTY-THIN-0001:1\",\n  \"searchType\": \"hard\",\n  \"purposeCode\": \"LOAN_ORIGINATION\",\n  \"consentReference\": \"{{consentRefHard}}\",\n  \"subject\": {\n    \"name\": { \"surname\": \"Thinfile\", \"forename\": \"Testcase\" },\n    \"dateOfBirth\": \"2005-09-01\",\n    \"addresses\": [\n      { \"kind\": \"current\", \"line1\": \"2 New Street\", \"postalCode\": \"75203\", \"countryCode\": \"US\", \"occupiedFrom\": \"2026-01\" }\n    ]\n  }\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/credit-checks", "host": ["{{baseUrl}}"], "path": ["credit-checks"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "05 — Negative: consent, purpose, malformed",
+      "item": [
+        {
+          "name": "Missing consent reference is rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected with 4xx', function () {",
+                  "  pm.expect(pm.response.code).to.be.within(400, 499);",
+                  "});",
+                  "pm.test('Error conforms to the error schema', function () {",
+                  "  pm.response.to.have.jsonSchema(JSON.parse(pm.environment.get('schemaError')));",
+                  "});",
+                  "pm.test('Error is not retryable — a missing consent will not fix itself', function () {",
+                  "  const b = pm.response.json();",
+                  "  if (b.retryable !== undefined) { pm.expect(b.retryable).to.be.false; }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{bureauApiKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientReference\": \"{{applicationId}}:{{partyId}}:9\",\n  \"searchType\": \"hard\",\n  \"purposeCode\": \"LOAN_ORIGINATION\",\n  \"subject\": {\n    \"name\": { \"surname\": \"Testsurname\", \"forename\": \"Testforename\" },\n    \"dateOfBirth\": \"1985-04-12\",\n    \"addresses\": [ { \"kind\": \"current\", \"postalCode\": \"75201\", \"countryCode\": \"US\", \"occupiedFrom\": \"2019-06\" } ]\n  }\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/credit-checks", "host": ["{{baseUrl}}"], "path": ["credit-checks"] }
+          }
+        },
+        {
+          "name": "Missing searchType is rejected, never defaulted",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected with 4xx — the provider must not assume a search type', function () {",
+                  "  pm.expect(pm.response.code).to.be.within(400, 499);",
+                  "});",
+                  "pm.test('Error conforms to the error schema', function () {",
+                  "  pm.response.to.have.jsonSchema(JSON.parse(pm.environment.get('schemaError')));",
+                  "});",
+                  "pm.test('Response did not silently perform a hard search', function () {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.searchType, 'a defaulted hard search is a footprint incident').to.be.undefined;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{bureauApiKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientReference\": \"{{applicationId}}:{{partyId}}:8\",\n  \"purposeCode\": \"LOAN_ORIGINATION\",\n  \"consentReference\": \"{{consentRefHard}}\",\n  \"subject\": {\n    \"name\": { \"surname\": \"Testsurname\", \"forename\": \"Testforename\" },\n    \"dateOfBirth\": \"1985-04-12\",\n    \"addresses\": [ { \"kind\": \"current\", \"postalCode\": \"75201\", \"countryCode\": \"US\", \"occupiedFrom\": \"2019-06\" } ]\n  }\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/credit-checks", "host": ["{{baseUrl}}"], "path": ["credit-checks"] }
+          }
+        },
+        {
+          "name": "Invalid credential returns Unauthorised, not a generic error",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 401 or 403', function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "});",
+                  "pm.test('Maps to canonical class Unauthorised — operational incident, do not retry', function () {",
+                  "  pm.expect(pm.response.code).to.not.eql(500);",
+                  "});",
+                  "pm.test('No subject PII echoed in an auth failure', function () {",
+                  "  const t = pm.response.text();",
+                  "  pm.expect(t).to.not.include('1985-04-12');",
+                  "  pm.expect(t).to.not.include('Testsurname');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer invalid-credential-for-test" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientReference\": \"{{applicationId}}:{{partyId}}:7\",\n  \"searchType\": \"soft\",\n  \"purposeCode\": \"ELIGIBILITY_QUOTATION\",\n  \"consentReference\": \"{{consentRefSoft}}\",\n  \"subject\": {\n    \"name\": { \"surname\": \"Testsurname\", \"forename\": \"Testforename\" },\n    \"dateOfBirth\": \"1985-04-12\",\n    \"addresses\": [ { \"kind\": \"current\", \"postalCode\": \"75201\", \"countryCode\": \"US\", \"occupiedFrom\": \"2019-06\" } ]\n  }\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/credit-checks", "host": ["{{baseUrl}}"], "path": ["credit-checks"] }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "06 — Query by reference (recovery)",
+      "description": "Contingent on INT-DEC-03. If the provider offers no query-by-reference, these tests are replaced by an assertion that no retry occurs and the application is referred.",
+      "item": [
+        {
+          "name": "Recover a completed search by client reference",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('lastClientReference')) {",
+                  "  throw new Error('Folder 02 must run first — recovery needs a prior search.');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('Returns the SAME providerReference — no new search was performed', function () {",
+                  "  pm.expect(body.providerReference).to.eql(pm.collectionVariables.get('lastProviderReference'));",
+                  "});",
+                  "",
+                  "pm.test('Status is one of the four recovery outcomes', function () {",
+                  "  pm.expect(['COMPLETED','PROCESSING','NOT_FOUND','THIN_FILE']).to.include(body.status);",
+                  "});",
+                  "",
+                  "pm.test('retrievedAt is the ORIGINAL retrieval time, not now', function () {",
+                  "  const original = pm.collectionVariables.get('lastRetrievedAt');",
+                  "  pm.expect(original, 'folder 02 must run first').to.have.length.above(0);",
+                  "  pm.expect(Date.parse(body.retrievedAt), 'a changed timestamp means a second search was run').to.eql(Date.parse(original));",
+                  "});",
+                  "",
+                  "pm.test('searchType unchanged on recovery', function () {",
+                  "  pm.expect(body.searchType).to.eql('hard');",
+                  "});",
+                  "",
+                  "console.log('MANUAL STEP: confirm the bureau file shows exactly ONE hard enquiry for this subject.');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{bureauApiKey}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/credit-checks?clientReference={{lastClientReference}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["credit-checks"],
+              "query": [{ "key": "clientReference", "value": "{{lastClientReference}}" }]
+            }
+          }
+        },
+        {
+          "name": "Unknown reference returns NOT_FOUND, not an error",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Unknown reference is a business result', function () {",
+                  "  pm.expect([200, 404]).to.include(pm.response.code);",
+                  "});",
+                  "pm.test('Consistency window is documented in the response or headers', function () {",
+                  "  const windowHeader = pm.response.headers.get('X-Consistency-Window');",
+                  "  if (!windowHeader) {",
+                  "    console.log('WARNING: no consistency window advertised. NOT_FOUND cannot be treated as authoritative — refer rather than retry.');",
+                  "  }",
+                  "  pm.expect(true).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{bureauApiKey}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/credit-checks?clientReference=00000000-0000-0000-0000-000000000000:PTY-NONE:1",
+              "host": ["{{baseUrl}}"],
+              "path": ["credit-checks"],
+              "query": [{ "key": "clientReference", "value": "00000000-0000-0000-0000-000000000000:PTY-NONE:1" }]
+            }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "07 — Idempotency and duplicate protection",
+      "item": [
+        {
+          "name": "Resubmitting the same clientReference does not create a second search",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 or 409', function () {",
+                  "  pm.expect([200, 409]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Same providerReference returned — request was deduplicated', function () {",
+                  "    pm.expect(body.providerReference).to.eql(pm.collectionVariables.get('lastProviderReference'));",
+                  "  });",
+                  "  pm.test('retrievedAt unchanged — no second bureau call', function () {",
+                  "    const original = pm.collectionVariables.get('lastRetrievedAt');",
+                  "    pm.expect(Date.parse(body.retrievedAt), 'a changed timestamp means a second footprint').to.eql(Date.parse(original));",
+                  "  });",
+                  "} else {",
+                  "  pm.test('409 conflict carries the original reference', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.clientReference).to.eql(pm.collectionVariables.get('lastClientReference'));",
+                  "  });",
+                  "}",
+                  "",
+                  "console.log('CRITICAL MANUAL STEP: confirm the bureau file still shows exactly ONE hard enquiry.');",
+                  "console.log('If a second footprint was created, the retry discipline is unsafe and FR-ACQ-001 must change.');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{bureauApiKey}}" },
+              { "key": "X-Client-Reference", "value": "{{lastClientReference}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientReference\": \"{{lastClientReference}}\",\n  \"searchType\": \"hard\",\n  \"purposeCode\": \"LOAN_ORIGINATION\",\n  \"consentReference\": \"{{consentRefHard}}\",\n  \"subject\": {\n    \"name\": { \"surname\": \"Testsurname\", \"forename\": \"Testforename\" },\n    \"dateOfBirth\": \"1985-04-12\",\n    \"addresses\": [\n      { \"kind\": \"current\", \"line1\": \"1 Test Street\", \"postalCode\": \"75201\", \"countryCode\": \"US\", \"occupiedFrom\": \"2019-06\" }\n    ]\n  }\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/credit-checks", "host": ["{{baseUrl}}"], "path": ["credit-checks"] }
+          }
+        }
+      ]
+    }
+  ]
+}

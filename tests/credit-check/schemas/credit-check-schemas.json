@@ -1,0 +1,246 @@
+{
+  "_meta": {
+    "status": "PROVISIONAL",
+    "warning": "These schemas are modelled on common credit bureau API shapes. They have NOT been validated against a provider contract. Replace field names, types and enums with the real specification before relying on any test result. A green run against these schemas proves the collection works, not that the integration is correct.",
+    "replaceWhen": "INT-DEC-03 answered and provider API specification received",
+    "lastUpdated": "2026-10-29"
+  },
+
+  "creditCheckRequest": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "Credit check request",
+    "type": "object",
+    "required": [
+      "clientReference",
+      "searchType",
+      "purposeCode",
+      "consentReference",
+      "subject"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "clientReference": {
+        "type": "string",
+        "description": "Composite: applicationId:partyId:sequence. Never the bare application id - each party gets its own search.",
+        "pattern": "^[0-9a-fA-F-]{36}:[A-Za-z0-9-]+:[0-9]+$",
+        "minLength": 40,
+        "maxLength": 128
+      },
+      "searchType": {
+        "type": "string",
+        "description": "Set explicitly on every request. Never defaulted by the adapter.",
+        "enum": ["soft", "hard"]
+      },
+      "purposeCode": {
+        "type": "string",
+        "description": "Permissible purpose. Must match the consent relied on.",
+        "enum": ["ELIGIBILITY_QUOTATION", "LOAN_ORIGINATION", "ACCOUNT_REVIEW"]
+      },
+      "consentReference": {
+        "type": "string",
+        "description": "Reference to the stored consent record authorising this retrieval.",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "subject": {
+        "type": "object",
+        "required": ["name", "dateOfBirth", "addresses"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "object",
+            "required": ["surname", "forename"],
+            "additionalProperties": false,
+            "properties": {
+              "surname": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "forename": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "middleNames": {
+                "type": "array",
+                "items": { "type": "string", "maxLength": 100 },
+                "maxItems": 5
+              }
+            }
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "description": "ISO 8601 date. A date, never a datetime.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "nationalIdentifier": {
+            "type": "object",
+            "required": ["type", "value"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "type": "string", "minLength": 1, "maxLength": 32 },
+              "value": { "type": "string", "minLength": 1, "maxLength": 64 }
+            }
+          },
+          "addresses": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "required": ["kind", "postalCode", "occupiedFrom"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": { "type": "string", "enum": ["current", "previous"] },
+                "line1": { "type": "string", "maxLength": 200 },
+                "line2": { "type": "string", "maxLength": 200 },
+                "locality": { "type": "string", "maxLength": 100 },
+                "postalCode": { "type": "string", "minLength": 1, "maxLength": 16 },
+                "countryCode": { "type": "string", "pattern": "^[A-Z]{2}$" },
+                "occupiedFrom": { "type": "string", "pattern": "^\\d{4}-\\d{2}(-\\d{2})?$" },
+                "occupiedTo": { "type": "string", "pattern": "^\\d{4}-\\d{2}(-\\d{2})?$" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+
+  "creditCheckResponse": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "Credit check response",
+    "type": "object",
+    "required": [
+      "clientReference",
+      "providerReference",
+      "searchType",
+      "status",
+      "retrievedAt"
+    ],
+    "properties": {
+      "clientReference": { "type": "string", "minLength": 1 },
+      "providerReference": {
+        "type": "string",
+        "description": "Provider-side id. Required for query-by-reference recovery and for dispute handling.",
+        "minLength": 1
+      },
+      "searchType": {
+        "type": "string",
+        "enum": ["soft", "hard"],
+        "description": "Echoed back. Must match the request - this is the footprint assertion."
+      },
+      "status": {
+        "type": "string",
+        "enum": ["COMPLETED", "PROCESSING", "NOT_FOUND", "THIN_FILE"]
+      },
+      "retrievedAt": {
+        "type": "string",
+        "description": "ISO 8601 datetime with offset. Drives the validity window.",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+      },
+      "score": {
+        "type": ["object", "null"],
+        "required": ["value", "model"],
+        "properties": {
+          "value": { "type": "integer" },
+          "model": { "type": "string", "minLength": 1 },
+          "band": { "type": "string" }
+        }
+      },
+      "attributes": {
+        "type": "object",
+        "description": "Provider attribute block. Normalised at the adapter; provider names retained in raw."
+      },
+      "tradelines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["accountType", "status", "openedAt"],
+          "properties": {
+            "accountType": { "type": "string" },
+            "status": { "type": "string" },
+            "openedAt": { "type": "string", "pattern": "^\\d{4}-\\d{2}(-\\d{2})?$" },
+            "closedAt": { "type": ["string", "null"] },
+            "balanceMinorUnits": { "type": ["integer", "null"] },
+            "currency": { "type": ["string", "null"], "pattern": "^[A-Z]{3}$" },
+            "creditLimitMinorUnits": { "type": ["integer", "null"] },
+            "paymentHistory": { "type": "array", "items": { "type": "string" } },
+            "arrearsCount": { "type": ["integer", "null"], "minimum": 0 }
+          }
+        }
+      },
+      "enquiries": {
+        "type": "array",
+        "description": "Feeds velocity rules. Soft and hard enquiries must be distinguishable.",
+        "items": {
+          "type": "object",
+          "required": ["enquiredAt", "searchType"],
+          "properties": {
+            "enquiredAt": { "type": "string" },
+            "searchType": { "type": "string", "enum": ["soft", "hard"] },
+            "enquirerType": { "type": "string" }
+          }
+        }
+      },
+      "publicRecords": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["recordType", "recordedAt"],
+          "properties": {
+            "recordType": { "type": "string" },
+            "recordedAt": { "type": "string" },
+            "amountMinorUnits": { "type": ["integer", "null"] },
+            "satisfiedAt": { "type": ["string", "null"] }
+          }
+        }
+      },
+      "flags": {
+        "type": "array",
+        "description": "Dispute, freeze, deceased, fraud markers. Must never be dropped at the adapter.",
+        "items": {
+          "type": "object",
+          "required": ["code"],
+          "properties": {
+            "code": { "type": "string" },
+            "description": { "type": "string" },
+            "raisedAt": { "type": "string" }
+          }
+        }
+      }
+    },
+    "allOf": [
+      {
+        "if": { "properties": { "status": { "const": "COMPLETED" } } },
+        "then": { "required": ["score", "attributes", "enquiries"] }
+      },
+      {
+        "if": { "properties": { "status": { "const": "THIN_FILE" } } },
+        "then": {
+          "description": "A thin file is a valid business result, not an error. Score may be null."
+        }
+      }
+    ]
+  },
+
+  "errorResponse": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "Error response",
+    "type": "object",
+    "required": ["errorCode", "message"],
+    "properties": {
+      "errorCode": { "type": "string", "minLength": 1 },
+      "message": { "type": "string", "minLength": 1 },
+      "clientReference": { "type": "string" },
+      "retryable": { "type": "boolean" },
+      "details": { "type": "array", "items": { "type": "object" } }
+    }
+  },
+
+  "canonicalErrorTaxonomy": {
+    "_note": "Adapter maps every provider error to one of these so orchestration never branches on provider codes.",
+    "classes": [
+      { "class": "Unavailable", "meaning": "No response", "handling": "Sufficiency rule" },
+      { "class": "Timeout", "meaning": "No response in budget", "handling": "Sufficiency rule; retry policy per interface" },
+      { "class": "Rejected", "meaning": "Understood and refused", "handling": "Business handling" },
+      { "class": "Malformed", "meaning": "Response unparseable", "handling": "Defect alert; treat as Unavailable" },
+      { "class": "Unauthorised", "meaning": "Credential or permission failure", "handling": "Operational incident, alert immediately" },
+      { "class": "RateLimited", "meaning": "Provider throttling", "handling": "Back off; never retry into a rate limit" },
+      { "class": "NotFound", "meaning": "No data for the subject", "handling": "Valid business result, NOT an error" }
+    ]
+  }
+}
