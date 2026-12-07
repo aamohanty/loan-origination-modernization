@@ -1,0 +1,21 @@
+# Credentials — never commit. The bureau API key is passed at run time.
+.env
+.env.*
+*.key
+*.pem
+secrets.json
+
+# Newman output from local runs. The two committed run files under
+# tests/credit-check/runs/ are evidence and are tracked deliberately.
+tests/credit-check/runs/run-*.json
+tests/credit-check/runs/run-*.xml
+
+# Tooling
+node_modules/
+npm-debug.log*
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
